@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SkyGlass - Premium Weather</title>
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <!-- Tailwind for utilities -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Custom Glass Styles -->
+    <link rel="stylesheet" href="style.css">
+    <!-- React & Babel for build-less JSX -->
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+
+<body class="bg-slate-950 text-white min-h-screen overflow-x-hidden">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        // Weatherstack API Config
+        const API_KEY = 'ace36cb89c1a3207480706e78efa21fe';
+        const BASE_URL = 'https://api.weatherstack.com'; // Switched to HTTPS for better security/compatibility
+
+        const App = () => {
+            const [query, setQuery] = useState('London');
+            const [weather, setWeather] = useState(null);
+            const [history, setHistory] = useState(null);
+            const [forecast, setForecast] = useState(null);
+            const [loading, setLoading] = useState(false);
+            const [error, setError] = useState(null);
+            const [activeTab, setActiveTab] = useState('current'); // 'current', 'history', 'forecast'
+            const [historyDate, setHistoryDate] = useState('');
+
+            useEffect(() => {
+                fetchWeather('London');
+            }, []);
+
+            const fetchWeather = async (city) => {
+                setLoading(true);
+                setError(null);
+                try {
+                    const response = await fetch(`${BASE_URL}/current?access_key=${API_KEY}&query=${encodeURIComponent(city)}`);
+                    const data = await response.json();
+
+                    if (data.success === false) {
+                        setError(data.error.info || 'Failed to fetch weather data');
+                        setWeather(null);
+                    } else {
+                        setWeather(data);
+                        // Also try to fetch forecast if on current search
+                        if (activeTab === 'current') fetchForecast(city);
+                    }
+                } catch (err) {
+                    setError('Network error (HTTPS). If this persists, the API might requires HTTP. Retrying...');
+                    // Fallback to HTTP if HTTPS fails (for some free tier accounts)
+                    try {
+                        const response = await fetch(`${BASE_URL.replace('https', 'http')}/current?access_key=${API_KEY}&query=${encodeURIComponent(city)}`);
+                        const data = await response.json();
+                        if (data.success !== false) setWeather(data);
+                    } catch (e) {
+                        setError('API connection failed. Please check your network or API plan.');
+                    }
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const fetchForecast = async (city) => {
+                try {
+                    const response = await fetch(`${BASE_URL}/forecast?access_key=${API_KEY}&query=${encodeURIComponent(city)}&forecast_days=7`);
+                    const data = await response.json();
+                    if (data.success !== false) setForecast(data);
+                } catch (err) {
+                    console.warn('Forecast fetch failed (possibly plan restriction)');
+                }
+            };
+
+            const fetchHistory = async () => {
+                if (!historyDate) {
+                    setError('Please select a valid date for historical weather');
+                    return;
+                }
+                setLoading(true);
+                setError(null);
+                try {
+                    const response = await fetch(`${BASE_URL}/historical?access_key=${API_KEY}&query=${encodeURIComponent(query)}&historical_date=${historyDate}`);
+                    const data = await response.json();
+
+                    if (data.success === false) {
+                        setError(`API Error: ${data.error.info} (Plan: ${data.error.code === 105 ? 'Free Plan restriction' : data.error.code})`);
+                        setHistory(null);
+                    } else {
+                        setHistory(data);
+                    }
+                } catch (err) {
+                    setError('Network error fetching historical data.');
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const handleSearch = (e) => {
+                e.preventDefault();
+                if (activeTab === 'current' || activeTab === 'forecast') {
+                    fetchWeather(query);
+                    if (activeTab === 'forecast') fetchForecast(query);
+                } else {
+                    fetchHistory();
+                }
+            };
+
+            const Icon = ({ name, className = "w-6 h-6" }) => {
+                const icons = {
+                    search: <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>,
+                    wind: <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20 12h-4M4 12h4m1.5-4.5l3 3m0 3l-3 3M16.5 7.5l-3 3m0 3l3 3" /></svg>,
+                    droplets: <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 21c-4.418 0-8-3.582-8-8s3.582-8 8-8 8 3.582 8 8-3.582 8-8 8z" /></svg>,
+                    sun: <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 3v1m0 16v1m9-9h-1M4 9H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" /></svg>,
+                    map: <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" /></svg>,
+                    history: <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>,
+                    cloud: <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" /></svg>,
+                    calendar: <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+                };
+                return icons[name] || null;
+            };
+
+            return (
+                <div className="relative min-h-screen p-4 md:p-8 flex flex-col items-center">
+                    {/* Background Elements */}
+                    <div className="mesh-bg"></div>
+                    <div className="mesh-circle circle-1"></div>
+                    <div className="mesh-circle circle-2"></div>
+
+                    {/* Header / Navbar */}
+                    <header className="w-full max-w-6xl flex flex-col md:flex-row justify-between items-center mb-12 gap-6 fade-in">
+                        <div className="flex items-center gap-2">
+                            <div className="p-3 glass-pill bg-blue-500/20">
+                                <Icon name="sun" className="w-8 h-8 text-yellow-400" />
+                            </div>
+                            <div>
+                                <h1 className="text-3xl font-bold tracking-tight">SkyGlass</h1>
+                                <p className="text-slate-400 text-sm">Real-time Weather Intelligence</p>
+                            </div>
+                        </div>
+
+                        <form onSubmit={handleSearch} className="flex-1 max-w-md w-full flex gap-2">
+                            <div className="relative flex-1">
+                                <Icon name="map" className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 w-5 h-5" />
+                                <input
+                                    type="text"
+                                    className="w-full pl-12 pr-4 py-3 glass-input"
+                                    placeholder="Find your city..."
+                                    value={query}
+                                    onChange={(e) => setQuery(e.target.value)}
+                                />
+                            </div>
+                            <button type="submit" className="px-6 py-3 bg-blue-600 hover:bg-blue-500 rounded-xl font-medium transition-all active:scale-95 shadow-lg shadow-blue-900/40">
+                                Update
+                            </button>
+                        </form>
+                    </header>
+
+                    {/* Navigation Tabs */}
+                    <div className="flex flex-wrap justify-center gap-4 mb-8 glass-pill p-1.5 fade-in">
+                        <button
+                            onClick={() => setActiveTab('current')}
+                            className={`px-8 py-2 rounded-full transition-all ${activeTab === 'current' ? 'bg-blue-600 shadow-md' : 'hover:bg-white/5 text-slate-400'}`}
+                        >
+                            Current
+                        </button>
+                        <button
+                            onClick={() => setActiveTab('forecast')}
+                            className={`px-8 py-2 rounded-full transition-all ${activeTab === 'forecast' ? 'bg-blue-600 shadow-md' : 'hover:bg-white/5 text-slate-400'}`}
+                        >
+                            7-Day Forecast
+                        </button>
+                        <button
+                            onClick={() => setActiveTab('history')}
+                            className={`px-8 py-2 rounded-full transition-all ${activeTab === 'history' ? 'bg-blue-600 shadow-md' : 'hover:bg-white/5 text-slate-400'}`}
+                        >
+                            History
+                        </button>
+                    </div>
+
+                    {/* Main Content Area */}
+                    <main className="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-3 gap-8">
+
+                        {activeTab === 'history' && (
+                            <div className="lg:col-span-3 fade-in glass-card p-6 mb-8 border-indigo-500/20">
+                                <h2 className="text-xl font-semibold mb-4 flex items-center gap-2">
+                                    <Icon name="history" className="text-blue-400" /> Past Weather Archive
+                                </h2>
+                                <div className="flex flex-wrap gap-4 items-end">
+                                    <div className="flex-1 min-w-[200px]">
+                                        <label className="block text-xs text-slate-400 mb-1 ml-1 uppercase tracking-wider">Historical Date</label>
+                                        <input
+                                            type="date"
+                                            className="w-full glass-input px-4 py-3"
+                                            value={historyDate}
+                                            onChange={(e) => setHistoryDate(e.target.value)}
+                                        />
+                                    </div>
+                                    <button
+                                        onClick={fetchHistory}
+                                        className="px-8 py-3 bg-indigo-600 hover:bg-indigo-500 rounded-xl transition-all font-medium"
+                                    >
+                                        Look Up
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        {loading ? (
+                            <div className="lg:col-span-3 h-64 flex items-center justify-center">
+                                <div className="w-12 h-12 border-4 border-blue-500/20 border-t-blue-500 rounded-full animate-spin"></div>
+                            </div>
+                        ) : error ? (
+                            <div className="lg:col-span-3 glass-card p-8 border-red-500/30 text-center fade-in">
+                                <div className="text-red-400 mb-2 font-semibold text-lg">Communication Error</div>
+                                <p className="text-slate-400">{error}</p>
+                            </div>
+                        ) : activeTab === 'forecast' ? (
+                            <div className="lg:col-span-3 space-y-6 fade-in">
+                                {!forecast || !forecast.forecast ? (
+                                    <div className="glass-card p-12 text-center">
+                                        <Icon name="calendar" className="w-12 h-12 text-slate-600 mx-auto mb-4" />
+                                        <h3 className="text-xl font-medium text-slate-400">Forecast data not available on current API plan</h3>
+                                        <p className="text-slate-500 mt-2">The Weatherstack free plan usually restricts forecast lookups.</p>
+                                    </div>
+                                ) : (
+                                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                                        {Object.entries(forecast.forecast).map(([date, day], idx) => (
+                                            <div key={date} className="glass-card p-6 transition-transform hover:scale-105">
+                                                <p className="text-blue-400 font-bold mb-2">{idx === 0 ? 'Today' : date}</p>
+                                                <div className="flex justify-between items-center">
+                                                    <span className="text-3xl font-bold">{day.avgtemp}°</span>
+                                                    <div className="text-right text-xs text-slate-400">
+                                                        <p>Max: {day.maxtemp}°</p>
+                                                        <p>Min: {day.mintemp}°</p>
+                                                    </div>
+                                                </div>
+                                                <p className="text-sm mt-4 text-slate-400">UV Index: {day.uv_index}</p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        ) : weather ? (
+                            <>
+                                {/* Current Weather Card */}
+                                <div className="lg:col-span-2 glass-card p-8 flex flex-col justify-between min-h-[400px] fade-in shadow-2xl shadow-blue-900/10">
+                                    <div className="flex justify-between items-start">
+                                        <div>
+                                            <h2 className="text-5xl font-bold tracking-tight">{weather.location.name}</h2>
+                                            <p className="text-slate-400 text-xl font-light">{weather.location.region}, {weather.location.country}</p>
+                                            <div className="mt-4 inline-flex items-center gap-2 px-4 py-1.5 glass-pill text-xs font-bold text-blue-300">
+                                                <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
+                                                {weather.location.localtime}
+                                            </div>
+                                        </div>
+                                        <div className="text-right">
+                                            <img src={weather.current.weather_icons[0]} alt="weather status" className="w-24 h-24 shadow-2xl rounded-3xl border border-white/10" />
+                                            <p className="text-2xl mt-3 font-semibold text-blue-400">{weather.current.weather_descriptions[0]}</p>
+                                        </div>
+                                    </div>
+
+                                    <div className="mt-auto pt-16 flex items-baseline gap-6">
+                                        <span className="text-[10rem] font-bold tracking-tighter leading-none">{weather.current.temperature}°</span>
+                                        <div className="flex flex-col mb-4">
+                                            <span className="text-3xl text-slate-400 font-light">Feels like {weather.current.feelslike}°</span>
+                                            <span className="text-blue-500 font-bold uppercase tracking-widest text-sm mt-2">Surface Conditions</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Details Sidebar */}
+                                <div className="flex flex-col gap-6 fade-in">
+                                    <div className="glass-card p-8 flex-1 flex flex-col justify-center relative overflow-hidden">
+                                        <div className="absolute top-0 right-0 p-4 opacity-10">
+                                            <Icon name="droplets" className="w-24 h-24" />
+                                        </div>
+                                        <p className="text-slate-500 text-xs uppercase font-black tracking-[0.2em] mb-6">Environment Stats</p>
+                                        <div className="grid grid-cols-2 gap-8">
+                                            <DetailItem icon="droplets" label="Humidity" value={`${weather.current.humidity}%`} />
+                                            <DetailItem icon="wind" label="Wind" value={`${weather.current.wind_speed} km/h`} />
+                                            <DetailItem icon="sun" label="UV Index" value={weather.current.uv_index} />
+                                            <DetailItem icon="cloud" label="Clouds" value={`${weather.current.cloudcover}%`} />
+                                        </div>
+                                    </div>
+
+                                    <div className="glass-card p-6 bg-blue-600/5 border-blue-500/10 group cursor-default">
+                                        <div className="flex justify-between items-center">
+                                            <div>
+                                                <p className="text-blue-400 text-[10px] font-black uppercase tracking-widest mb-1">Atmospheric Pressure</p>
+                                                <span className="text-3xl font-bold group-hover:text-blue-300 transition-colors">{weather.current.pressure} hPa</span>
+                                            </div>
+                                            <div className="text-right">
+                                                <p className="text-slate-500 text-[10px] uppercase font-black tracking-widest mb-1">Visibility</p>
+                                                <span className="text-xl font-bold">{weather.current.visibility} km</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Bottom Stats Grid */}
+                                <div className="lg:col-span-3 grid grid-cols-2 md:grid-cols-4 gap-6 fade-in" style={{ animationDelay: '0.4s' }}>
+                                    <StatCard label="Pressure" value={`${weather.current.pressure} hPa`} />
+                                    <StatCard label="Wind Dir" value={weather.current.wind_dir} />
+                                    <StatCard label="Wind Degree" value={`${weather.current.wind_degree}°`} />
+                                    <StatCard label="Timezone" value={weather.location.timezone_id} />
+                                </div>
+                            </>
+                        ) : (
+                            <div className="lg:col-span-3 text-center py-32 glass-card">
+                                <Icon name="sun" className="w-20 h-20 text-slate-800 mx-auto mb-6 animate-pulse" />
+                                <h2 className="text-3xl text-slate-600 font-light tracking-tight">Weather Intelligence Awaiting Query</h2>
+                                <p className="text-slate-700 mt-2">Enter a location to initialize satellite data</p>
+                            </div>
+                        )}
+
+                        {/* History Results */}
+                        {history && activeTab === 'history' && !loading && (
+                            <div className="lg:col-span-3 fade-in glass-card p-10 mt-4 border-indigo-500/30 bg-indigo-500/5">
+                                <div className="flex justify-between items-end mb-10 pb-6 border-b border-white/5">
+                                    <div>
+                                        <p className="text-indigo-400 font-black uppercase tracking-widest text-[10px] mb-2">Satellite Archive</p>
+                                        <h2 className="text-4xl font-bold">Historical Snapshot</h2>
+                                        <p className="text-slate-400 mt-1">{history.location.name} • {historyDate}</p>
+                                    </div>
+                                    <div className="glass-pill px-6 py-2 text-sm font-bold bg-indigo-600 text-white shadow-xl shadow-indigo-900/50">ARCHIVE RECORDED</div>
+                                </div>
+                                <div className="grid grid-cols-2 md:grid-cols-4 gap-12">
+                                    <StatBlock label="Average Temp" value={`${history.historical[historyDate]?.avgtemp || 'N/A'}°`} />
+                                    <StatBlock label="Temperature Range" value={`${history.historical[historyDate]?.mintemp || 'N/A'}° - ${history.historical[historyDate]?.maxtemp || 'N/A'}°`} />
+                                    <StatBlock label="Solar Duration" value={`${history.historical[historyDate]?.sunhour || 'N/A'} Hours`} />
+                                    <StatBlock label="UV Exposure" value={history.historical[historyDate]?.uv_index || 'N/A'} />
+                                </div>
+                            </div>
+                        )}
+                    </main>
+
+                    <footer className="mt-24 text-slate-600 text-[10px] font-black uppercase tracking-[0.4em] pb-12 opacity-50">
+                        Satellite Weather Intelligence • Distributed via Weatherstack
+                    </footer>
+                </div>
+            );
+        };
+
+        const DetailItem = ({ icon, label, value }) => (
+            <div className="space-y-1">
+                <div className="flex items-center gap-2 text-blue-400 mb-1">
+                    <span className="text-[10px] font-black uppercase tracking-widest">{label}</span>
+                </div>
+                <p className="text-3xl font-bold tracking-tighter">{value}</p>
+            </div>
+        );
+
+        const StatBlock = ({ label, value }) => (
+            <div>
+                <p className="text-slate-500 text-[10px] font-black uppercase mb-3 tracking-widest">{label}</p>
+                <p className="text-4xl font-bold tracking-tighter text-indigo-100">{value}</p>
+            </div>
+        );
+
+        const StatCard = ({ label, value }) => (
+            <div className="glass-card p-5 flex flex-col items-center justify-center text-center">
+                <p className="text-slate-400 text-[10px] uppercase font-bold mb-2 tracking-tighter">{label}</p>
+                <p className="text-xl font-bold tracking-tight">{value}</p>
+            </div>
+        );
+
+        // Render App
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+
+</html>
